@@ -221,3 +221,31 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+
+
+##
+## STM32 and c code gitignores
+##
+# STM32CubeIDE build output
+Debug/
+Release/
+
+# Compiled files
+*.o
+*.d
+*.elf
+*.hex
+*.bin
+*.map
+*.list
+
+# IDE temporary files
+.metadata/
+*.launch
+
+# Backup and temporary files
+*.bak
+*~
+*.swp
+
