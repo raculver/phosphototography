@@ -5,12 +5,22 @@
 DAC_HandleTypeDef hdac;
 DMA_HandleTypeDef hdma_dac1;
 DMA_HandleTypeDef hdma_dac2;
-
 TIM_HandleTypeDef htim2;
 TIM_HandleTypeDef htim6;
 DMA_HandleTypeDef hdma_tim2_up_ch3;
-
 UART_HandleTypeDef huart2;
+
+#define DAC_BUFFER_SIZE 256
+#define PWM_BUFFER_SIZE 2048
+uint16_t buffer_x[DAC_BUFFER_SIZE];
+uint16_t buffer_y[DAC_BUFFER_SIZE];
+uint8_t buffer_z[PWM_BUFFER_SIZE];
+uint32_t buffer_idx = 0;
+uint32_t z_samp_idx = 0;
+
+#define Z_VAL_STORE_SIZE 18750
+uint32_t z_value_3bit_count = Z_VAL_STORE_SIZE * 8 / 3;
+uint8_t z_value_store[Z_VAL_STORE_SIZE]; // 50k x 3 bit samples.
 
 /* Private function prototypes -----------------------------------------------*/
 void SystemClock_Config(void);
@@ -20,6 +30,13 @@ static void MX_DAC_Init(void);
 static void MX_TIM2_Init(void);
 static void MX_TIM6_Init(void);
 static void MX_USART2_UART_Init(void);
+
+void Start_DMAs();
+void ReceiveUART();
+uint8_t Convert3BitBufferTo8Bit(uint8_t *data, uint32_t index);
+void FillPWMBuffer_x(uint32_t start, uint32_t count);
+void FillPWMBuffer_y(uint32_t start, uint32_t count)
+void FillPWMBuffer_z(uint32_t start, uint32_t count);
 
 /* Main ----------------------------------------------------------------------*/
 int main(void)
@@ -228,6 +245,60 @@ void Error_Handler(void)
   while (1)
   {
   }
+}
+
+/* Project Functions ---------------------------------------------------------*/
+void Start_DMAs(){
+	HAL_DMA_Start(
+		&hdma_tim2_up_ch3,
+		(uint32_t)buffer_z,
+		(uint32_t)&TIM2->CCR1,
+		PWM_BUFFER_SIZE
+	);
+}
+
+void HAL_DMA_XferHalfCpltCallback(DMA_HandleTypeDef *hdma){
+	if (hdma == &hdma_tim2_up_ch3){
+		FillPWMBuffer_z(0,DAC_BUFFER_SIZE/2);
+	}
+}
+
+void HAL_DMA_XferCpltCallback(DMA_HandleTypeDef *hdma){
+	if (hdma == &hdma_tim2_up_ch3){
+		FillPWMBuffer_z(DAC_BUFFER_SIZE/2,DAC_BUFFER_SIZE/2);
+	}
+}
+
+void ReceiveUART(){
+	// wait 10 seconds to receive
+	HAL_UART_Receive(&huart2, z_value_store, sizeof(z_value_store), 10000);
+}
+
+void FillPWMBuffer_x(uint32_t start, uint32_t count){}
+
+void FillPWMBuffer_y(uint32_t start, uint32_t count){}
+
+void FillPWMBuffer_z(uint32_t start, uint32_t count){
+	for (uint32_t i=0; i < count; i++){
+		uint8_t val = Convert3BitBufferTo8Bit(z_value_store, z_samp_idx ++ % z_value_3bit_count);
+		uint32_t start_idx = start + i*8;
+		for (uint32_t j=0; j < 8; j++){
+			buffer_z[(start_idx + j) % PWM_BUFFER_SIZE] = (uint32_t)val;
+		}
+	}
+}
+
+uint8_t Convert3BitBufferTo8Bit(uint8_t *data, uint32_t index){
+	uint32_t bit_index = index * 3;			// find the bit position of the value
+	uint32_t byte_index = bit_index / 8;	// find the index of the byte with the starting bit
+	uint32_t offset = bit_index % 8;		// find the extra gubbins beyond the integer byte
+
+	uint32_t word = data[byte_index];		// somewhere in this word is our 3 bit number
+	if (offset > 5){						// checks if the 3 bits cross into the next byte
+		word |= (uint32_t)data[byte_index + 1] << 8; //append the next byte to the word (left shift by a byte)
+	}
+
+	return (word >> offset & 0x07);			// shift right by the number of bits, then AND with 00000111
 }
 
 #ifdef USE_FULL_ASSERT
