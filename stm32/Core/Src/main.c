@@ -11,16 +11,18 @@ DMA_HandleTypeDef hdma_tim2_up_ch3;
 UART_HandleTypeDef huart2;
 
 #define DAC_BUFFER_SIZE 256
-#define PWM_BUFFER_SIZE 2048
+#define PWM_BUFFER_SIZE 2048			// 8 effective z samples (PWM) per x, y position
 uint16_t buffer_x[DAC_BUFFER_SIZE];
 uint16_t buffer_y[DAC_BUFFER_SIZE];
-uint8_t buffer_z[PWM_BUFFER_SIZE];
+uint32_t buffer_z[PWM_BUFFER_SIZE];		// this has to be a 32 bit number. CRR1 is 32 bit. There's no way around this?
 uint32_t buffer_idx = 0;
 uint32_t z_samp_idx = 0;
 
-#define Z_VAL_STORE_SIZE 18750
-uint32_t z_value_3bit_count = Z_VAL_STORE_SIZE * 8 / 3;
+#define Z_VAL_STORE_SIZE 18750 // byte count of stored z values
+uint32_t z_value_3bit_count = Z_VAL_STORE_SIZE * 8 / 3; // 3bit count
+uint32_t z_used_bytes = 0; //... actual number of bytes being sent over UART
 uint8_t z_value_store[Z_VAL_STORE_SIZE]; // 50k x 3 bit samples.
+uint8_t data_loaded = 0;
 
 /* Private function prototypes -----------------------------------------------*/
 void SystemClock_Config(void);
@@ -32,10 +34,11 @@ static void MX_TIM6_Init(void);
 static void MX_USART2_UART_Init(void);
 
 void Start_DMAs();
+void Error_Handler();
 void ReceiveUART();
 uint8_t Convert3BitBufferTo8Bit(uint8_t *data, uint32_t index);
-void FillPWMBuffer_x(uint32_t start, uint32_t count);
-void FillPWMBuffer_y(uint32_t start, uint32_t count)
+void FillDACBuffer_x(uint32_t start, uint32_t count);
+void FillDACBuffer_y(uint32_t start, uint32_t count);
 void FillPWMBuffer_z(uint32_t start, uint32_t count);
 
 /* Main ----------------------------------------------------------------------*/
@@ -55,9 +58,19 @@ int main(void)
   MX_TIM6_Init();
   MX_USART2_UART_Init();
 
-  while (1)
+  uint8_t msg_start[] = "Code starting\r\n";
+  HAL_UART_Transmit(&huart2, (uint8_t*)msg_start, sizeof(msg_start) - 1, 1000);
+
+  ReceiveUART();
+  Start_DMAs();
+  while (data_loaded == 1)
   {
+//	  uint8_t msg_brrt[] = "Brrting like the best of 'em!\r\n";
+//	  HAL_UART_Transmit(&huart2, (uint8_t*)msg_brrt, sizeof(msg_brrt) - 1, 1000);
   }
+
+  uint8_t msg_exit[] = "Code exiting\r\n";
+  HAL_UART_Transmit(&huart2, (uint8_t*)msg_exit, sizeof(msg_exit) - 1, 1000);
 }
 
 void SystemClock_Config(void)
@@ -242,6 +255,8 @@ static void MX_GPIO_Init(void)
 void Error_Handler(void)
 {
   __disable_irq();
+  const uint8_t msg[] = "Error\r\n";
+  HAL_UART_Transmit(&huart2, (uint8_t*)msg, sizeof(msg) - 1, 1000);
   while (1)
   {
   }
@@ -249,12 +264,18 @@ void Error_Handler(void)
 
 /* Project Functions ---------------------------------------------------------*/
 void Start_DMAs(){
+	// configure DMA
+	FillPWMBuffer_z(0,DAC_BUFFER_SIZE);
 	HAL_DMA_Start(
 		&hdma_tim2_up_ch3,
 		(uint32_t)buffer_z,
 		(uint32_t)&TIM2->CCR1,
 		PWM_BUFFER_SIZE
 	);
+
+	// start ticking
+	__HAL_TIM_ENABLE_DMA(&htim2, TIM_DMA_UPDATE); // we need to manually tell tim2 to generate DMA requests for TIM, apparently...
+	if (HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_1) != HAL_OK){Error_Handler();}
 }
 
 void HAL_DMA_XferHalfCpltCallback(DMA_HandleTypeDef *hdma){
@@ -270,13 +291,27 @@ void HAL_DMA_XferCpltCallback(DMA_HandleTypeDef *hdma){
 }
 
 void ReceiveUART(){
-	// wait 10 seconds to receive
-	HAL_UART_Receive(&huart2, z_value_store, sizeof(z_value_store), 10000);
+	uint8_t msg_req_len[] = "Give length\r\n";
+	HAL_UART_Transmit(&huart2, (uint8_t*)msg_req_len, sizeof(msg_req_len) - 1, 1000);
+	// even though z_used_bytes is a 32 bit, we need to digest it as 4x 8 bit chunks.
+	if (HAL_UART_Receive(&huart2, (uint8_t*)&z_used_bytes, 4, HAL_MAX_DELAY) != HAL_OK){Error_Handler();};
+	if (z_used_bytes > Z_VAL_STORE_SIZE){
+		Error_Handler();
+		return;
+	};
+
+	uint8_t msg_load_start[] = "Load data\r\n";
+	HAL_UART_Transmit(&huart2, (uint8_t*)msg_load_start, sizeof(msg_load_start) - 1, 1000);
+	if (HAL_UART_Receive(&huart2, z_value_store, z_used_bytes, HAL_MAX_DELAY) != HAL_OK){Error_Handler();};
+
+	uint8_t msg_load_end[] = "Data loaded\r\n";
+	HAL_UART_Transmit(&huart2, (uint8_t*)msg_load_end, sizeof(msg_load_end) - 1, 1000);
+	data_loaded = 1;
 }
 
-void FillPWMBuffer_x(uint32_t start, uint32_t count){}
+void FillDACBuffer_x(uint32_t start, uint32_t count){}
 
-void FillPWMBuffer_y(uint32_t start, uint32_t count){}
+void FillDACBuffer_y(uint32_t start, uint32_t count){}
 
 void FillPWMBuffer_z(uint32_t start, uint32_t count){
 	for (uint32_t i=0; i < count; i++){
