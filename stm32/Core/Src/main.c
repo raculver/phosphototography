@@ -136,11 +136,11 @@ static void MX_DAC_Init(void)
     Error_Handler();
   }
 
-  /* Configure Triangle wave generation on DAC OUT1*/
-  if (HAL_DACEx_TriangleWaveGenerate(&hdac, DAC_CHANNEL_1, DAC_TRIANGLEAMPLITUDE_4095) != HAL_OK)
-  {
-    Error_Handler();
-  }
+//  /* Configure Triangle wave generation on DAC OUT1*/
+//  if (HAL_DACEx_TriangleWaveGenerate(&hdac, DAC_CHANNEL_1, DAC_TRIANGLEAMPLITUDE_4095) != HAL_OK)
+//  {
+//    Error_Handler();
+//  }
 
   /* DAC channel OUT2 config */
   if (HAL_DAC_ConfigChannel(&hdac, &sConfig, DAC_CHANNEL_2) != HAL_OK)
@@ -148,11 +148,11 @@ static void MX_DAC_Init(void)
     Error_Handler();
   }
 
-  /* Configure Triangle wave generation on DAC OUT2 */
-  if (HAL_DACEx_TriangleWaveGenerate(&hdac, DAC_CHANNEL_2, DAC_TRIANGLEAMPLITUDE_4095) != HAL_OK)
-  {
-    Error_Handler();
-  }
+//  /* Configure Triangle wave generation on DAC OUT2 */
+//  if (HAL_DACEx_TriangleWaveGenerate(&hdac, DAC_CHANNEL_2, DAC_TRIANGLEAMPLITUDE_4095) != HAL_OK)
+//  {
+//    Error_Handler();
+//  }
 }
 
 static void MX_TIM2_Init(void)
@@ -275,7 +275,12 @@ void Error_Handler(void)
 /* Project Functions ---------------------------------------------------------*/
 void Start_DMAs(){
 
+	// We need to pre-fill the DAC buffer. Ring buffer DMA doesn't take care of this for us.
 	FillDACBuffer_x(0,DAC_BUFFER_SIZE);
+	FillDACBuffer_y(0,DAC_BUFFER_SIZE);
+	FillPWMBuffer_z(0,DAC_BUFFER_SIZE);
+
+	// configure DMAs
 	if(HAL_DAC_Start_DMA(
 			&hdac,
 			DAC_CHANNEL_1,
@@ -286,8 +291,15 @@ void Start_DMAs(){
 		Error_Handler();
 	}
 
-	// configure DMA
-	FillPWMBuffer_z(0,DAC_BUFFER_SIZE); // We need to pre-fill the DAC buffer. Ring buffer DMA doesn't take care of this for us.
+	if(HAL_DAC_Start_DMA(
+			&hdac,
+			DAC_CHANNEL_2,
+			(uint32_t*)buffer_y,
+			DAC_BUFFER_SIZE,
+			DAC_ALIGN_12B_R
+	) != HAL_OK){
+		Error_Handler();
+	}
 
 	if(HAL_DMA_Start(
 		&hdma_tim2_up_ch3,
@@ -301,7 +313,7 @@ void Start_DMAs(){
 	// start ticking
 	__HAL_TIM_ENABLE_DMA(&htim2, TIM_DMA_UPDATE); // we need to manually tell tim2 to generate DMA requests for TIM, apparently...
 	if (HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_1) != HAL_OK){Error_Handler();}
-	if (HAL_TIM_PWM_Start(&htim6, TIM_CHANNEL_1) != HAL_OK){Error_Handler();}
+	if (HAL_TIM_Base_Start(&htim6) != HAL_OK){Error_Handler();}
 }
 
 void HAL_DMA_XferHalfCpltCallback(DMA_HandleTypeDef *hdma){
@@ -311,6 +323,9 @@ void HAL_DMA_XferHalfCpltCallback(DMA_HandleTypeDef *hdma){
 	else if (hdma == &hdma_dac1){
 		FillDACBuffer_x(0,DAC_BUFFER_SIZE/2);
 	}
+	else if (hdma == &hdma_dac2){
+		FillDACBuffer_y(0,DAC_BUFFER_SIZE/2);
+	}
 }
 
 void HAL_DMA_XferCpltCallback(DMA_HandleTypeDef *hdma){
@@ -319,6 +334,9 @@ void HAL_DMA_XferCpltCallback(DMA_HandleTypeDef *hdma){
 	}
 	else if (hdma == &hdma_dac1){
 		FillDACBuffer_x(DAC_BUFFER_SIZE/2,DAC_BUFFER_SIZE/2);
+	}
+	else if (hdma == &hdma_dac2){
+		FillDACBuffer_y(DAC_BUFFER_SIZE/2,DAC_BUFFER_SIZE/2);
 	}
 }
 
@@ -344,7 +362,7 @@ void ReceiveUART(){
 void FillDACBuffer_x(uint32_t start, uint32_t count){
 	for (uint32_t i=0; i < count; i++){
 		uint16_t val;
-		if ((start + count)%MAX_SAMPLES <= MOST_LENGTH ){
+		if ((start + i)%MAX_SAMPLES <= MOST_LENGTH ){
 			val = 4095U * ((start + i) % WIDTH_RETRACE) / (WIDTH-1);
 			if (val > 4095){
 				val = 0; // this is the retrace period per row
@@ -357,7 +375,21 @@ void FillDACBuffer_x(uint32_t start, uint32_t count){
 	}
 }
 
-void FillDACBuffer_y(uint32_t start, uint32_t count){}
+void FillDACBuffer_y(uint32_t start, uint32_t count){
+	for (uint32_t i=0; i < count; i++){
+		uint16_t val;
+		if ((start + i)%MAX_SAMPLES <= MOST_LENGTH ){
+			val = 4095U * ((start + i) / WIDTH_RETRACE) / (HEIGHT-1);
+			if (val > 4095){
+				val = 0; // this is the retrace period per row
+			}
+		}
+		else{
+			val = 0; // this is the retrace period per scan
+		}
+		buffer_y[(start + i) % DAC_BUFFER_SIZE] = val;
+	}
+}
 
 void FillPWMBuffer_z(uint32_t start, uint32_t count){
 	for (uint32_t i=0; i < count; i++){
