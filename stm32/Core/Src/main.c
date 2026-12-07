@@ -24,6 +24,14 @@ uint32_t z_used_bytes = 0; //... actual number of bytes being sent over UART
 uint8_t z_value_store[Z_VAL_STORE_SIZE]; // 50k x 3 bit samples.
 uint8_t data_loaded = 0;
 
+#define WIDTH 240
+#define HEIGHT 180
+#define RETRACE 24
+const uint32_t MAX_SAMPLES = 18750 * 8 / 3;
+const uint32_t WIDTH_RETRACE = WIDTH + RETRACE;
+const uint32_t MOST_LENGTH = HEIGHT*WIDTH_RETRACE;
+const uint32_t TOTAL_LENGTH = MOST_LENGTH + RETRACE;
+
 /* Private function prototypes -----------------------------------------------*/
 void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
@@ -266,29 +274,51 @@ void Error_Handler(void)
 
 /* Project Functions ---------------------------------------------------------*/
 void Start_DMAs(){
+
+	FillDACBuffer_x(0,DAC_BUFFER_SIZE);
+	if(HAL_DAC_Start_DMA(
+			&hdac,
+			DAC_CHANNEL_1,
+			(uint32_t*)buffer_x,
+			DAC_BUFFER_SIZE,
+			DAC_ALIGN_12B_R
+	) != HAL_OK){
+		Error_Handler();
+	}
+
 	// configure DMA
 	FillPWMBuffer_z(0,DAC_BUFFER_SIZE); // We need to pre-fill the DAC buffer. Ring buffer DMA doesn't take care of this for us.
-	HAL_DMA_Start(
+
+	if(HAL_DMA_Start(
 		&hdma_tim2_up_ch3,
 		(uint32_t)buffer_z,
 		(uint32_t)&TIM2->CCR1,
 		PWM_BUFFER_SIZE
-	);
+	) != HAL_OK){
+		Error_Handler();
+	}
 
 	// start ticking
 	__HAL_TIM_ENABLE_DMA(&htim2, TIM_DMA_UPDATE); // we need to manually tell tim2 to generate DMA requests for TIM, apparently...
 	if (HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_1) != HAL_OK){Error_Handler();}
+	if (HAL_TIM_PWM_Start(&htim6, TIM_CHANNEL_1) != HAL_OK){Error_Handler();}
 }
 
 void HAL_DMA_XferHalfCpltCallback(DMA_HandleTypeDef *hdma){
 	if (hdma == &hdma_tim2_up_ch3){
 		FillPWMBuffer_z(0,DAC_BUFFER_SIZE/2);
 	}
+	else if (hdma == &hdma_dac1){
+		FillDACBuffer_x(0,DAC_BUFFER_SIZE/2);
+	}
 }
 
 void HAL_DMA_XferCpltCallback(DMA_HandleTypeDef *hdma){
 	if (hdma == &hdma_tim2_up_ch3){
 		FillPWMBuffer_z(DAC_BUFFER_SIZE/2,DAC_BUFFER_SIZE/2);
+	}
+	else if (hdma == &hdma_dac1){
+		FillDACBuffer_x(DAC_BUFFER_SIZE/2,DAC_BUFFER_SIZE/2);
 	}
 }
 
@@ -311,7 +341,21 @@ void ReceiveUART(){
 	data_loaded = 1;
 }
 
-void FillDACBuffer_x(uint32_t start, uint32_t count){}
+void FillDACBuffer_x(uint32_t start, uint32_t count){
+	for (uint32_t i=0; i < count; i++){
+		uint16_t val;
+		if ((start + count)%MAX_SAMPLES <= MOST_LENGTH ){
+			val = 4095U * ((start + i) % WIDTH_RETRACE) / (WIDTH-1);
+			if (val > 4095){
+				val = 0; // this is the retrace period per row
+			}
+		}
+		else{
+			val = 0; // this is the retrace period per scan
+		}
+		buffer_x[(start + i) % DAC_BUFFER_SIZE] = val;
+	}
+}
 
 void FillDACBuffer_y(uint32_t start, uint32_t count){}
 
