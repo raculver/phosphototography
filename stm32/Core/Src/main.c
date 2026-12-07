@@ -65,8 +65,10 @@ int main(void)
   Start_DMAs();
   while (data_loaded == 1)
   {
-//	  uint8_t msg_brrt[] = "Brrting like the best of 'em!\r\n";
-//	  HAL_UART_Transmit(&huart2, (uint8_t*)msg_brrt, sizeof(msg_brrt) - 1, 1000);
+	  // pro tip, inspect the hdma_tim2_up_ch3.Instance->NDTR (number of data to transfer) to inspect number of data to transfer (DMA BRRRTage)
+	  // or DMA1_Stream6->NDTR
+	  //uint8_t msg_brrt[] = "Brrting like the best of 'em!\r\n";
+	  //HAL_UART_Transmit(&huart2, (uint8_t*)msg_brrt, sizeof(msg_brrt) - 1, 1000);
   }
 
   uint8_t msg_exit[] = "Code exiting\r\n";
@@ -265,7 +267,7 @@ void Error_Handler(void)
 /* Project Functions ---------------------------------------------------------*/
 void Start_DMAs(){
 	// configure DMA
-	FillPWMBuffer_z(0,DAC_BUFFER_SIZE);
+	FillPWMBuffer_z(0,DAC_BUFFER_SIZE); // We need to pre-fill the DAC buffer. Ring buffer DMA doesn't take care of this for us.
 	HAL_DMA_Start(
 		&hdma_tim2_up_ch3,
 		(uint32_t)buffer_z,

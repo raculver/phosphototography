@@ -91,6 +91,7 @@ if __name__ == "__main__":
     #recon(x,y,z, True)
     
     z3 = convert_8bit_to_3bit(z)
+    print(len(z), len(z3))
     zbin = convert_3bit_to_binary(z3)
     send_data (zbin)
 
