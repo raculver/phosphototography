@@ -32,6 +32,10 @@ const uint32_t WIDTH_RETRACE = WIDTH + RETRACE;
 const uint32_t MOST_LENGTH = HEIGHT*WIDTH_RETRACE;
 const uint32_t TOTAL_LENGTH = MOST_LENGTH + RETRACE;
 
+uint32_t sample_index_x = 0;
+uint32_t sample_index_y = 0;
+uint32_t sample_index_z = 0;
+
 /* Private function prototypes -----------------------------------------------*/
 void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
@@ -75,8 +79,9 @@ int main(void)
   {
 	  // pro tip, inspect the hdma_tim2_up_ch3.Instance->NDTR (number of data to transfer) to inspect number of data to transfer (DMA BRRRTage)
 	  // or DMA1_Stream6->NDTR
-	  //uint8_t msg_brrt[] = "Brrting like the best of 'em!\r\n";
-	  //HAL_UART_Transmit(&huart2, (uint8_t*)msg_brrt, sizeof(msg_brrt) - 1, 1000);
+//	  uint8_t msg_brrt[] = "Brrting like the best of 'em!\r\n";
+//	  HAL_UART_Transmit(&huart2, (uint8_t*)msg_brrt, sizeof(msg_brrt) - 1, 1000);
+	  HAL_Delay(10);
   }
 
   uint8_t msg_exit[] = "Code exiting\r\n";
@@ -279,6 +284,9 @@ void Start_DMAs(){
 	FillDACBuffer_x(0,DAC_BUFFER_SIZE);
 	FillDACBuffer_y(0,DAC_BUFFER_SIZE);
 	FillPWMBuffer_z(0,DAC_BUFFER_SIZE);
+	sample_index_x += DAC_BUFFER_SIZE;
+	sample_index_y += DAC_BUFFER_SIZE;
+	sample_index_z += DAC_BUFFER_SIZE;
 
 	// configure DMAs
 	if(HAL_DAC_Start_DMA(
@@ -301,7 +309,8 @@ void Start_DMAs(){
 		Error_Handler();
 	}
 
-	if(HAL_DMA_Start(
+	//if(HAL_DMA_Start(
+	if(HAL_DMA_Start_IT(
 		&hdma_tim2_up_ch3,
 		(uint32_t)buffer_z,
 		(uint32_t)&TIM2->CCR1,
@@ -316,28 +325,68 @@ void Start_DMAs(){
 	if (HAL_TIM_Base_Start(&htim6) != HAL_OK){Error_Handler();}
 }
 
+//void HAL_DMA_XferHalfCpltCallback(DMA_HandleTypeDef *hdma){
+//	if (hdma == &hdma_tim2_up_ch3){
+//		FillPWMBuffer_z(sample_index_z,DAC_BUFFER_SIZE/2);
+//		sample_index_z += DAC_BUFFER_SIZE/2;
+//	}
+//	else if (hdma == &hdma_dac1){
+//		FillDACBuffer_x(sample_index_x,DAC_BUFFER_SIZE/2);
+//		sample_index_x += DAC_BUFFER_SIZE/2;
+//	}
+//	else if (hdma == &hdma_dac2){
+//		FillDACBuffer_y(sample_index_y,DAC_BUFFER_SIZE/2);
+//		sample_index_y += DAC_BUFFER_SIZE/2;
+//	}
+//}
+//
+//void HAL_DMA_XferCpltCallback(DMA_HandleTypeDef *hdma){
+//	if (hdma == &hdma_tim2_up_ch3){
+//		FillPWMBuffer_z(sample_index_z,DAC_BUFFER_SIZE/2);
+//		sample_index_z += DAC_BUFFER_SIZE/2;
+//	}
+//	else if (hdma == &hdma_dac1){
+//		FillDACBuffer_x(sample_index_x,DAC_BUFFER_SIZE/2);
+//		sample_index_x += DAC_BUFFER_SIZE/2;
+//	}
+//	else if (hdma == &hdma_dac2){
+//		FillDACBuffer_y(sample_index_y,DAC_BUFFER_SIZE/2);
+//		sample_index_y += DAC_BUFFER_SIZE/2;
+//	}
+//}
+
 void HAL_DMA_XferHalfCpltCallback(DMA_HandleTypeDef *hdma){
 	if (hdma == &hdma_tim2_up_ch3){
-		FillPWMBuffer_z(0,DAC_BUFFER_SIZE/2);
-	}
-	else if (hdma == &hdma_dac1){
-		FillDACBuffer_x(0,DAC_BUFFER_SIZE/2);
-	}
-	else if (hdma == &hdma_dac2){
-		FillDACBuffer_y(0,DAC_BUFFER_SIZE/2);
+		FillPWMBuffer_z(sample_index_z, DAC_BUFFER_SIZE/2);
+		sample_index_z += DAC_BUFFER_SIZE/2;
 	}
 }
 
 void HAL_DMA_XferCpltCallback(DMA_HandleTypeDef *hdma){
 	if (hdma == &hdma_tim2_up_ch3){
-		FillPWMBuffer_z(DAC_BUFFER_SIZE/2,DAC_BUFFER_SIZE/2);
+		FillPWMBuffer_z(sample_index_z, DAC_BUFFER_SIZE/2);
+		sample_index_z += DAC_BUFFER_SIZE/2;
 	}
-	else if (hdma == &hdma_dac1){
-		FillDACBuffer_x(DAC_BUFFER_SIZE/2,DAC_BUFFER_SIZE/2);
-	}
-	else if (hdma == &hdma_dac2){
-		FillDACBuffer_y(DAC_BUFFER_SIZE/2,DAC_BUFFER_SIZE/2);
-	}
+}
+
+void HAL_DAC_ConvHalfCpltCallbackCh1(DAC_HandleTypeDef *hdac){
+	FillDACBuffer_x(sample_index_x, DAC_BUFFER_SIZE/2);
+	sample_index_x += DAC_BUFFER_SIZE/2;
+}
+
+void HAL_DAC_ConvCpltCallbackCh1(DAC_HandleTypeDef *hdac){
+	FillDACBuffer_x(sample_index_x, DAC_BUFFER_SIZE/2);
+	sample_index_x += DAC_BUFFER_SIZE/2;
+}
+
+void HAL_DACEx_ConvHalfCpltCallbackCh2(DAC_HandleTypeDef *hdac){
+	FillDACBuffer_y(sample_index_y, DAC_BUFFER_SIZE/2);
+	sample_index_y += DAC_BUFFER_SIZE/2;
+}
+
+void HAL_DACEx_ConvCpltCallbackCh2(DAC_HandleTypeDef *hdac){
+	FillDACBuffer_y(sample_index_y, DAC_BUFFER_SIZE/2);
+	sample_index_y += DAC_BUFFER_SIZE/2;
 }
 
 void ReceiveUART(){
@@ -362,8 +411,9 @@ void ReceiveUART(){
 void FillDACBuffer_x(uint32_t start, uint32_t count){
 	for (uint32_t i=0; i < count; i++){
 		uint16_t val;
-		if ((start + i)%MAX_SAMPLES <= MOST_LENGTH ){
-			val = 4095U * ((start + i) % WIDTH_RETRACE) / (WIDTH-1);
+		if ((start + i)%MAX_SAMPLES < MOST_LENGTH ){
+			val = 4095U * (((start + i) % MAX_SAMPLES) % WIDTH_RETRACE) / (WIDTH-1);
+			//val = 4095U * ((start + i) % WIDTH_RETRACE) / (WIDTH-1);
 			if (val > 4095){
 				val = 0; // this is the retrace period per row
 			}
@@ -378,8 +428,9 @@ void FillDACBuffer_x(uint32_t start, uint32_t count){
 void FillDACBuffer_y(uint32_t start, uint32_t count){
 	for (uint32_t i=0; i < count; i++){
 		uint16_t val;
-		if ((start + i)%MAX_SAMPLES <= MOST_LENGTH ){
-			val = 4095U * ((start + i) / WIDTH_RETRACE) / (HEIGHT-1);
+		if ((start + i)%MAX_SAMPLES < MOST_LENGTH ){
+			val = 4095U * ((start + i)%MAX_SAMPLES / WIDTH_RETRACE) / (HEIGHT-1);
+			//val = 4095U * i / (count -1);
 			if (val > 4095){
 				val = 0; // this is the retrace period per row
 			}
